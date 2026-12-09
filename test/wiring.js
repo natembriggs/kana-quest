@@ -3012,8 +3012,14 @@ check('grade 6 alone has nothing due yet, so its own card offers Practise rather
 check('the quick "Review all due" button still surfaces the still-due grade-1 miss while browsing grade 6',
   (el('quick-review-due').innerHTML || '').includes('Review'), el('quick-review-due').innerHTML);
 
+// Feedback #31: putting "Review N due" on screen starts warming the data
+// that review will need, so the tap doesn't wait on every grade's files —
+// and starting the session cancels a warm-up that hasn't begun yet, since
+// startSession() does the same loads itself.
+check('a "Review N due" button queues a background warm-up of its data', appModule.reviewPrefetchPending());
 fire(el('quick-review-due'), 'click');
 for (let i = 0; i < 10; i += 1) await settle();
+check('starting the review cancels the still-pending warm-up', !appModule.reviewPrefetchPending());
 check('reviewing from the quick action actually pulls in a kanji from grade 1, not just grade 6',
   visible() === 'screen-quiz' && kanjiGrade1.chunks.flatMap((c) => c.items).includes(el('quiz-kana').textContent),
   `showing ${visible()}, kanji "${el('quiz-kana').textContent}"`);

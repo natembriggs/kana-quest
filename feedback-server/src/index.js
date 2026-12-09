@@ -12,7 +12,9 @@
 // See feedback-plan.md for the full design and README.md for setup.
 
 import { LIMITS, STATUS_MESSAGE } from './config.js';
-import { bumpDailyCounter, getRequest, insertRequest, listEvents, markDispatched } from './db.js';
+import {
+  bumpDailyCounter, deliveryHealth, getRequest, insertRequest, listEvents, markDispatched,
+} from './db.js';
 import { receiptHash, timingSafeEqual } from './crypto.js';
 import { createIssueFor } from './issues.js';
 import { handleDuplicateLink, handleRelease } from './releases.js';
@@ -42,7 +44,17 @@ export default {
     }
 
     if (url.pathname === '/health') {
-      return withCors(json({ ok: true, service: 'kana-quest-feedback' }), request, env);
+      // `ok` is liveness and stays true while the Worker answers at all;
+      // `delivery` is whether reports are actually reaching GitHub, which is
+      // what the scheduled check in .github/workflows/feedback-health.yml
+      // watches. A broken credential leaves the Worker perfectly alive.
+      let delivery;
+      try {
+        delivery = await deliveryHealth(env.DB, Date.now());
+      } catch {
+        delivery = { ok: false, error: 'database_unavailable' };
+      }
+      return withCors(json({ ok: true, service: 'kana-quest-feedback', delivery }), request, env);
     }
 
     // Browser routes below. An unlisted origin is refused outright rather

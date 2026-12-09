@@ -11,6 +11,12 @@
 // single day's version, e.g. '2026-08-23c', often bundles several).
 export const CHANGELOG = [
   {
+    date: '2026-12-09',
+    changes: [
+      'Faster: tapping "Review N due" no longer leaves you waiting. The kanji data a review needs now starts loading in the background as soon as the button appears — on the results screen after a session, and on the kanji menu — so by the time you tap it, it is usually already there. Definition and Yomi reviews also skip the stroke-order data they never show, which was about a third of what they used to download.',
+    ],
+  },
+  {
     date: '2026-11-11',
     changes: [
       'New: you can change how strict the stroke checking is without leaving writing practice. A row of buttons under the drawing box — Gentle, Easy, Normal, Neat, Strict — changes it straight away, and the next stroke you draw is checked at the new level (strokes you have already drawn stay). And if the same stroke gets rejected twice in a row, a "Too picky? Switch to Easy" button appears right under the message, so a kanji you know isn\'t marked wrong over a slightly misplaced stroke. It is the same setting as Writing strictness in Settings, so changing it in one place changes it in both.',

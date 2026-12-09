@@ -1,0 +1,40 @@
+name: Feedback delivery check
+
+# Once a day, ask the feedback Worker whether learners' reports are actually
+# reaching the GitHub inbox. A broken GitHub credential (an expired token,
+# say) leaves the Worker up and answering — reports are accepted and held in
+# its outbox, never lost — but nothing gets filed, and nobody notices until
+# someone wonders why the inbox has gone quiet. kana-quest-feedback#31 sat
+# that way for a day; a token that expired unnoticed could hold reports for
+# weeks. A failed scheduled run is what GitHub emails about, so failing here
+# is the alert.
+#
+# What "stuck" means and what /health reports: feedback-server/src/db.js,
+# deliveryHealth(). The fix is almost always a fresh GITHUB_TOKEN — see
+# feedback-server/README.md, "A GitHub token" — after which the five-minute
+# sweep files everything held, with nothing to resend.
+
+on:
+  schedule:
+    - cron: '17 16 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the Worker
+        run: |
+          body="$(curl -fsS --retry 3 --retry-delay 10 https://kana-quest-feedback.natebriggs.workers.dev/health)"
+          echo "$body"
+          ok="$(echo "$body" | jq -r 'if .delivery == null then "missing" else (.delivery.ok | tostring) end')"
+          if [ "$ok" = "missing" ]; then
+            echo "::warning::/health has no delivery field yet — deploy feedback-server (npx wrangler deploy) to enable this check."
+            exit 0
+          fi
+          if [ "$ok" != "true" ]; then
+            echo "::error::Feedback is not reaching GitHub: $(echo "$body" | jq -r '"\(.delivery.stuck) report(s) waiting, oldest \(.delivery.oldestMinutes) min; last failure: \(.delivery.lastFailure // .delivery.error // "none recorded")"'). Usually a fresh GITHUB_TOKEN fixes it: cd feedback-server && npx wrangler secret put GITHUB_TOKEN"
+            exit 1
+          fi

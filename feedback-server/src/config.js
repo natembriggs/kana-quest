@@ -138,6 +138,16 @@ export const PERMANENT_GITHUB_STATUS = new Set([400, 401, 403, 404, 410, 422]);
 // not raced; short enough that a learner is not left on "Received" for long.
 export const STALE_CREATE_MS = 2 * 60 * 1000;
 
+// The outbox (db.js outboxBatch): a report is retried on every five-minute
+// sweep for this long, then hourly for as long as it takes. Nothing ages out.
+export const OUTBOX_EVERY_SWEEP_MS = 30 * 24 * 60 * 60 * 1000;
+export const OUTBOX_SLOW_RETRY_MS = 60 * 60 * 1000;
+
+// GET /health reports delivery as failing once any report has waited this
+// long without reaching GitHub — six sweeps' worth, comfortably past a
+// transient GitHub blip, well short of a day.
+export const DELIVERY_STUCK_AFTER_MS = 30 * 60 * 1000;
+
 // Webhook dedupe rows are replay defence, not history.
 export const WEBHOOK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 

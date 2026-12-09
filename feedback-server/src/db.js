@@ -2,7 +2,9 @@
 // there is no string interpolation into SQL anywhere in this file, and the
 // only place a caller chooses a column name is the fixed lists below.
 
-import { STALE_CREATE_MS, STATUS_RANK } from './config.js';
+import {
+  DELIVERY_STUCK_AFTER_MS, OUTBOX_EVERY_SWEEP_MS, OUTBOX_SLOW_RETRY_MS, STALE_CREATE_MS, STATUS_RANK,
+} from './config.js';
 
 export async function getRequest(db, id) {
   return db.prepare('SELECT * FROM feedback_requests WHERE id = ?').bind(id).first();
@@ -187,22 +189,67 @@ export function setCanonicalIssue(db, id, canonicalIssueNumber, now) {
 }
 
 /**
- * Rows the cron sweep should re-drive: accepted, no issue yet, not
- * permanently failed, and either never claimed or claimed long enough ago
- * that the attempt is presumed dead. A fresh in-flight attempt is
- * deliberately left alone.
+ * Rows the cron sweep should re-drive: no issue yet, the learner's text still
+ * held, and either never claimed or claimed long enough ago that the attempt
+ * is presumed dead. A fresh in-flight attempt is deliberately left alone.
+ *
+ * Every sweep for a report's first 30 days; after that, at most hourly, but
+ * never dropped. It used to be dropped: the 30 days was a hard cutoff, so a
+ * GitHub credential that broke and stayed broken past it (an expired token
+ * nobody noticed) stranded every report sent in the meantime, and fixing the
+ * credential afterwards could no longer bring them back. Each attempt bumps
+ * updated_at, so a row still being retried never reaches the 14-day payload
+ * purge in sweep.js either — its text stays until it is actually filed.
+ * Newest first, so a backlog of old stuck rows can never crowd a fresh
+ * report out of the batch.
  */
 export async function outboxBatch(db, now, limit = 20) {
   const { results } = await db.prepare(`
     SELECT id FROM feedback_requests
      WHERE github_issue_number IS NULL
        AND status IN ('accepted', 'delivery_failed')
+       AND pending_payload IS NOT NULL
        AND (create_started_at IS NULL OR create_started_at < ?)
-       AND created_at > ?
-     ORDER BY created_at ASC
+       AND (created_at > ? OR updated_at < ?)
+     ORDER BY created_at DESC
      LIMIT ?
-  `).bind(now - STALE_CREATE_MS, now - 30 * 24 * 60 * 60 * 1000, limit).all();
+  `).bind(
+    now - STALE_CREATE_MS,
+    now - OUTBOX_EVERY_SWEEP_MS,
+    now - OUTBOX_SLOW_RETRY_MS,
+    limit,
+  ).all();
   return (results || []).map((r) => r.id);
+}
+
+/**
+ * Whether reports are reaching GitHub — for GET /health, so a broken
+ * credential is noticed by the scheduled health check (see
+ * .github/workflows/feedback-health.yml) within a day rather than whenever
+ * someone next goes looking. A report counts as stuck once it has waited
+ * longer than a healthy outbox ever needs: the five-minute sweep has had
+ * several goes at it. Counts and GitHub's own failure text only — never a
+ * report's id or content, since /health is public.
+ */
+export async function deliveryHealth(db, now) {
+  const row = await db.prepare(`
+    SELECT COUNT(*) AS stuck, MIN(created_at) AS oldest,
+           (SELECT failure_reason FROM feedback_requests
+             WHERE github_issue_number IS NULL AND failure_reason IS NOT NULL
+             ORDER BY updated_at DESC LIMIT 1) AS reason
+      FROM feedback_requests
+     WHERE github_issue_number IS NULL
+       AND status IN ('accepted', 'delivery_failed')
+       AND pending_payload IS NOT NULL
+       AND created_at < ?
+  `).bind(now - DELIVERY_STUCK_AFTER_MS).first();
+  const stuck = Number(row && row.stuck) || 0;
+  return {
+    ok: stuck === 0,
+    stuck,
+    oldestMinutes: stuck ? Math.floor((now - row.oldest) / 60000) : 0,
+    lastFailure: stuck && row.reason ? String(row.reason) : null,
+  };
 }
 
 /**

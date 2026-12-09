@@ -23,7 +23,7 @@ import {
 } from './vocab.js';
 import {
   MODES, modesForKind, modeName, modeHint, defaultModeForKind, isModeComingSoon,
-  itemKey, yomiKey, grade, gradeYomi, buildSession, courseStats,
+  itemKey, yomiKey, grade, gradeYomi, buildSession, courseStats, dueItems,
   currentSetIndex, readyForMore, newRecord, newYomiRecord, masteryTier, autoWritingMode,
   deriveStudyList, isLegacyStudyShape, migrateStudyShape, enrollNext, newItems, introducedItems,
   unenrollItems, pendingItems,
@@ -189,7 +189,7 @@ function loadReader() {
 // it (or the query) is written in — see renderKanjiSearchResults() below.
 const { toRomaji } = window.wanakana;
 
-export const APP_VERSION = '2026-11-11'; // keep in step with VERSION in sw.js
+export const APP_VERSION = '2026-12-09'; // keep in step with VERSION in sw.js
 const CACHE_PREFIX = 'kana-quest-';
 
 const ALL_COURSES = [...COURSES, ...KANJI_ALL_COURSES, ...VOCAB_ALL_COURSES];
@@ -415,10 +415,14 @@ function getAnyCourse(courseId) {
  * ensureKanjiUnitLoaded/ensureStrokeUnitLoaded (kanji.js/strokes.js) each
  * dedupe their own fetch, so calling this repeatedly for an already-loaded
  * unit is just two resolved-Promise checks. */
-async function ensureUnitReady(unit) {
+async function ensureUnitReady(unit, { strokes = true } = {}) {
   await Promise.all([
     ensureKanjiUnitLoaded(unit),
-    ensureStrokeUnitLoaded(unit),
+    // Stroke data is the second-biggest half of a grade (~180KB a grade) and
+    // only writing mode, lessons and the character detail screen draw it —
+    // a Definition or Yomi review never does. Callers that know they won't
+    // need it say so; everything else gets the full set as before.
+    strokes ? ensureStrokeUnitLoaded(unit) : null,
     // Component breakdowns ride along here rather than being awaited
     // separately by each of the four screens that show them: they are the
     // same "one grade's real data" the other two are, they exist for only
@@ -427,8 +431,52 @@ async function ensureUnitReady(unit) {
     ensureComponentUnitLoaded(unit),
   ]);
 }
-async function ensureUnitsReady(units) {
-  await Promise.all([...units].map(ensureUnitReady));
+async function ensureUnitsReady(units, options) {
+  await Promise.all([...units].map((unit) => ensureUnitReady(unit, options)));
+}
+
+/**
+ * Start fetching, in the background, the grade and vocabulary data a review
+ * of `course` would need right now — called wherever a "Review N due"
+ * button is put on screen. A mixed-grade review can span every grade's data
+ * file (several MB of script on a phone), and fetching all of it only once
+ * the button is tapped is what made that tap feel stuck (feedback #31).
+ * Warmed here, the tap usually finds everything already loaded.
+ *
+ * Fire-and-forget: deferred so it never competes with painting the screen
+ * that asked, skipped offline (a failed dynamic import can stay failed for
+ * the page's lifetime, so a doomed prefetch must not spoil the real load),
+ * and silent on failure — startSession() does the same loads itself, with
+ * its own loading indicator, so nothing here is load-bearing.
+ */
+let prefetchTimer = null;
+/** Whether a warm-up is queued and not yet started — exported for
+ * test/wiring.js, which cannot tell this timer apart from any other. */
+export function reviewPrefetchPending() {
+  return prefetchTimer !== null;
+}
+function cancelReviewPrefetch() {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = null;
+}
+function prefetchReviewData(course) {
+  cancelReviewPrefetch();
+  if (!course || course.kind === 'kana') return;
+  const profile = state.profile;
+  const mode = state.mode;
+  prefetchTimer = setTimeout(() => {
+    prefetchTimer = null;
+    if (state.profile !== profile || state.mode !== mode) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const items = dueItems(course, mode, profile, profile.settings.maxReviews);
+    if (!items.length) return;
+    const units = new Set(items.map(kanjiUnitFor).filter(Boolean));
+    const vocabUnits = new Set(items.map(vocabUnitFor).filter(Boolean));
+    Promise.all([
+      ensureUnitsReady(units, { strokes: mode === 'writing' }),
+      ...[...vocabUnits].map(ensureVocabUnitLoaded),
+    ]).catch(() => {});
+  }, 300);
 }
 
 // A small "Loading…" pill (see #data-loading in index.html), shown only if a
@@ -2326,6 +2374,7 @@ function renderQuickActions(script, nudged = false) {
   if (poolStats.due > 0) {
     reviewButton.disabled = false;
     reviewButton.innerHTML = `Review <b>${poolStats.due}</b> due`;
+    prefetchReviewData(getAnyCourse(pools.due));
   } else {
     reviewButton.disabled = true;
     reviewButton.textContent = 'Nothing due';
@@ -6018,6 +6067,8 @@ function releaseSessionEnrollments() {
 }
 
 async function startSession(courseId, kind, items, { skipLesson = false, carriedResults } = {}) {
+  // A warm-up still waiting to start is moot now: this does the real loads.
+  cancelReviewPrefetch();
   const requestNav = navSeq;
   state.courseId = courseId;
   state.kind = kind;
@@ -6105,8 +6156,12 @@ async function startSession(courseId, kind, items, { skipLesson = false, carried
   const units = new Set(sessionItems.map(kanjiUnitFor).filter(Boolean));
   const vocabUnits = new Set(sessionItems.map(vocabUnitFor).filter(Boolean));
   if (units.size || vocabUnits.size) {
+    // Strokes only when something in this session will draw them: writing
+    // mode, or a lesson (its stroke-order animation). A review in any other
+    // mode skips that whole half of every grade it touches.
+    const strokes = state.mode === 'writing' || built.lesson.length > 0;
     await withLoading(Promise.all([
-      ensureUnitsReady(units),
+      ensureUnitsReady(units, { strokes }),
       ...[...vocabUnits].map(ensureVocabUnitLoaded),
     ]));
   }
@@ -9441,6 +9496,7 @@ function finishSession() {
   reviewButton.hidden = stats.due === 0;
   reviewButton.classList.toggle('btn-primary', missed.length === 0 && stats.due > 0);
   reviewButton.innerHTML = `Review <b>${stats.due}</b> due`;
+  if (stats.due > 0) prefetchReviewData(course);
 
   const learnButton = $('summary-learn');
   learnButton.classList.toggle('btn-primary', missed.length === 0 && stats.due === 0);

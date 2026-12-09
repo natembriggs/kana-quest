@@ -42,7 +42,11 @@ either one.
 
 Until this is set, submissions are accepted and sit in D1 as `accepted`; the
 cron sweep files every one of them within five minutes of the token appearing.
-Nothing is lost in the meantime — that is what the outbox is for.
+Nothing is lost in the meantime — that is what the outbox is for. The same
+goes for a token that expires or is revoked later: reports fail with a 401,
+stay in the outbox (every sweep for their first 30 days, hourly after that,
+never dropped), and are filed as soon as a working token is put back. The
+daily delivery check is what tells you it has happened.
 
 Create a **fine-grained personal access token** at
 <https://github.com/settings/personal-access-tokens/new>:
@@ -103,7 +107,7 @@ refused.
 | `POST /v1/github/webhook` | `X-Hub-Signature-256` | Issue labels, closes and reopens become app status. |
 | `POST /v1/admin/releases` | HMAC + timestamp | The only call that may say a fix is *on learners' devices*. |
 | `POST /v1/admin/duplicate` | HMAC + timestamp | Link a report to the canonical one it duplicates, so release credit fans out. |
-| `GET /health` | none | Liveness. |
+| `GET /health` | none | Liveness, plus `delivery`: whether reports are reaching GitHub (`ok: false` once any report has waited 30+ minutes, with GitHub's last error). Checked daily by `.github/workflows/feedback-health.yml`, which fails — and so emails — when it isn't. |
 
 ### Firing a release by hand
 
