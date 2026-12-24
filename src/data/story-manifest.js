@@ -15,6 +15,7 @@ export const STORIES = {
     "length": 111,
     "paras": 4,
     "cover": true,
+    "watch": true,
     "source": {
       "kind": "original",
       "by": "GPT-6.1 Sol",
@@ -72,6 +73,7 @@ export const STORIES = {
     "length": 103,
     "paras": 5,
     "cover": true,
+    "watch": true,
     "source": {
       "kind": "adapted",
       "by": "Claude Opus 5",
@@ -205,6 +207,7 @@ export const STORIES = {
     "length": 127,
     "paras": 4,
     "cover": true,
+    "watch": true,
     "source": {
       "kind": "original",
       "by": "Claude Opus 5.5",

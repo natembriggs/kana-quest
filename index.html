@@ -602,6 +602,10 @@
     <div id="story-author-filter" class="story-filter" role="group" aria-label="Filter by who wrote it" hidden></div>
     <div id="story-filter" class="story-filter" role="group" aria-label="Filter by what you have read"></div>
     <div id="story-continue" class="card story-continue" type="button" hidden></div>
+    <!-- Every story with an episode, whatever level is being browsed: there
+         are few, and a learner on another level's shelf would never meet
+         them otherwise (watch-plan.md). -->
+    <div id="story-watch" class="story-watch" hidden></div>
     <div id="story-list" class="story-list"></div>
   </section>
 
@@ -622,9 +626,42 @@
     <div class="progress reader-progress"><div id="reader-progress-fill" class="progress-fill"></div></div>
 
     <!-- Chapter 2 onward: back to the chapter before (renderReaderEnding). -->
-    <button id="reader-prev-chapter" class="btn btn-quiet reader-prev-chapter" type="button" hidden></button>
+    <button id="reader-prev-chapter" class="btn btn-quiet reader-prev-chapter reader-text-only" type="button" hidden></button>
 
-    <div id="reader-body" class="reader-body" lang="ja"></div>
+    <!-- "Watch" (watch-plan.md): the same story as an animated episode. The
+         panel stands in for the text while it is open — #screen-reader gets
+         .is-watching, which hides everything marked .reader-text-only — and
+         its subtitle line is built from the reader's own tappable tokens. -->
+    <button id="reader-watch" class="btn wide reader-text-only" type="button" hidden>▶ Watch this story</button>
+    <p id="reader-watch-failed" class="hint reader-text-only" role="status" hidden>The episode could not be loaded. Check your connection and try again.</p>
+    <div id="watch-panel" class="watch-panel" hidden>
+      <div id="watch-stage" class="watch-stage">
+        <button id="watch-big-play" class="watch-big-play" type="button" aria-label="Play">▶</button>
+      </div>
+      <div class="watch-seek-row">
+        <input id="watch-seek" type="range" min="0" max="100" step="1" value="0" aria-label="Position in the episode">
+        <span id="watch-clock" class="hint"></span>
+      </div>
+      <p id="watch-status" class="hint watch-status" role="status" hidden></p>
+      <div id="watch-line" class="reader-body watch-line" lang="ja"></div>
+      <div id="watch-english" class="reader-translation reader-translate-tap" hidden></div>
+      <div class="watch-controls">
+        <button id="watch-prev" class="btn btn-icon" type="button" aria-label="Previous line">⏮︎</button>
+        <button id="watch-replay" class="btn btn-icon" type="button" aria-label="Hear this line again">↻</button>
+        <button id="watch-play" class="btn btn-icon btn-primary" type="button" aria-label="Play">▶</button>
+        <button id="watch-next" class="btn btn-icon" type="button" aria-label="Next line">⏭︎</button>
+        <button id="watch-speed" class="btn btn-icon" type="button" aria-label="Speed">1×</button>
+      </div>
+      <div class="watch-controls">
+        <button id="watch-show-english" class="segment" type="button" aria-pressed="false">English</button>
+        <button id="watch-each-line" class="segment" type="button" aria-pressed="false">Pause after each line</button>
+      </div>
+      <p id="watch-ended" class="hint watch-status" hidden>The end. おしまい！</p>
+      <button id="watch-close" class="btn wide" type="button">Read the story</button>
+      <p id="watch-credit" class="hint reader-source"></p>
+    </div>
+
+    <div id="reader-body" class="reader-body reader-text-only" lang="ja"></div>
 
     <!-- The learner's own "I read this" declaration, at the very end of the
          text where scrolling naturally lands (stories-plan.md §6.3). It is
@@ -632,14 +669,14 @@
          at the bottom of a document can ever scroll off the top of the
          screen, which is how every other paragraph earns its count. Not
          part of the end card below: this is what OPENS that card. -->
-    <button id="reader-finished" class="btn btn-primary wide reader-finished" type="button">Finished reading!</button>
+    <button id="reader-finished" class="btn btn-primary wide reader-finished reader-text-only" type="button">Finished reading!</button>
 
     <!-- A chapter with another one after it ends here instead: no "Finished
          reading!" and no end card, since the story isn't over — just the
          way on to the next chapter, or back out. Tapping either still
          credits the chapter exactly as "Finished reading!" would
          (finishReading in app.js). -->
-    <div id="reader-continue" class="card reader-continue" hidden>
+    <div id="reader-continue" class="card reader-continue reader-text-only" hidden>
       <p id="reader-continue-note" class="hint"></p>
       <div class="row">
         <button id="reader-continue-next" class="btn btn-primary" type="button"></button>
@@ -651,7 +688,7 @@
          actually looked up (a definition tap, the stronger signal — not a
          pronunciation-only tap), each with a one-tap, entirely optional
          Add. -->
-    <div id="reader-end" class="card reader-end" hidden>
+    <div id="reader-end" class="card reader-end reader-text-only" hidden>
       <h3 id="reader-end-title"></h3>
       <div id="reader-end-words" class="stack"></div>
       <button id="reader-end-add-all" class="btn btn-quiet" type="button" hidden>Add all</button>
@@ -663,7 +700,7 @@
 
     <!-- Source/licence line (stories-plan.md §4.2) — shown once, at the
          very end of the text, not buried in a settings screen. -->
-    <p id="reader-source" class="hint reader-source" hidden></p>
+    <p id="reader-source" class="hint reader-source reader-text-only" hidden></p>
 
     <!-- The definition sheet (§7.2) — a bottom sheet anchored over the
          reader, never part of its scroll flow. At most one open at a time.

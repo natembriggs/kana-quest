@@ -29,6 +29,7 @@ $JSC -m test/sync.js      # the sync pull/merge/push/retry state machine, agains
 $JSC -m test/reader.js    # the story render pipeline: script stages, kanji/katakana ruby, the reveal ladder
 $JSC -m test/library.js   # series grouping, read state, shelf ordering and filtering, cover tiles
 $JSC -m test/stories.js   # the structural contract every shipped story must meet
+$JSC -m test/watch.js     # episode timing, coverage and credits, and that every frame draws
 $JSC -m test/contributions.js # contributed-hint merging
 node test/build-story-art.mjs # build-time WebP dimensions, budgets and cache versions
 ```
@@ -550,6 +551,12 @@ the full design, `story-writing-guide.md` for how one is authored, and
 `stories-plan.md` §12.1 for how the actual sourcing differs from the
 document's original plan.
 
+Three level 1 stories can also be **watched**: *The Alien and the Cat*, *The
+Red Cup* and *The Crow and the Pitcher* have a short animated episode with
+spoken Japanese. The subtitles are the reader's own text, so any word can be
+tapped for its reading, meaning and kanji, and each lights up as it is said.
+See `watch-plan.md`.
+
 ## Design documents
 
 Larger pieces of work get a plan document at the repo root before they get
@@ -565,6 +572,7 @@ the reasoning behind a tolerance or a piece of UX is recoverable later.
 | `vocab-plan.md` | Whole-word vocabulary, grouped for GCSE Foundation/Higher and A level | **In progress** — Meaning, Recall, exposure-based hiding and Higher/A level all ship; extracting a shared `furigana.js` (phase 8, see `stories-plan.md` §5.7) remains |
 | `stories-plan.md` | Graded reading — levelled stories and serialized episodes, rendered to each learner's own script stage, with sentence-by-sentence English and no testing of any kind | **Live** — the reader, library, standalone stories and multi-episode series ship; 94 stories and episodes across six levels |
 | `story-writing-guide.md` | How to author a story: levels, tokenisation, contextual glosses, conjugation labels, translations, sourcing | **Live** — read before writing a story |
+| `watch-plan.md` | Stories as animated, narrated episodes with tappable subtitles; how to narrate and draw a new one | **Live** — three level 1 stories |
 | `kanji-mnemonic-plan.md` | Kanji memory hints: breaking a kanji into its component parts with a standardized meaning per part, a hint that accounts for how those parts are arranged, and a way for a learner to rewrite any hint in their own words | **In progress** — shipped for all 2,136 jōyō kanji, grades 1-6 and secondary (detail screen, lesson card, and a Hint button in the Yomi/Definition and Writing quizzes, plus editable per-learner hints on all four); the beyond-jōyō names & places units need authored hints. See §9 for where the shipped version departs from the plan, and §10 for the editable layer |
 | `feedback-plan.md` | In-app feedback submission, GitHub issue creation, request tracking, and a learner-facing contribution history | **In progress** — phases 1, 2, 3 and 5 ship: the 💬 button, the form, `feedback-server/`, My contributions, the GitHub status bridge and the release thank-you. Phase 4 (moving Pages onto Actions) is deferred by decision; phase 6 (recognition polish) and phase 7 (agent triage) have not started |
 | `onboarding-plan.md` | Where a brand-new learner is starting from: the entry choice, the beginner's guide, the four-scale screener, and the per-script sweep it arms | **Complete** — all screens ship. §5's overview nudge and §10's checklist screen are both superseded; §11 is what is actually built |
@@ -689,6 +697,9 @@ when you want to force it, but it shouldn't be needed.
 | `src/reader.js` | Pure rendering for Stories: per-learner script rendering, the furigana-hiding rules and the exposure-occurrence counter. See `stories-plan.md` §5-§6 |
 | `src/data/story-manifest.js` | Generated data: id → `{title, series, level, blurb, hash, length}` for every story — always loaded, small |
 | `src/data/story-*.js` | Generated data: one full story's tokenised body — do not hand-edit, see `story-writing-guide.md`. Loaded lazily when that story is opened |
+| `src/watch.js` | The episode player: narration as the only clock, line and word lookup, controls. See `watch-plan.md` |
+| `src/episodes/*.js` | The drawn episodes (`kit.js` is the shared puppet kit), loaded when one is opened |
+| `src/data/watch-*.js` | Generated data: when each sentence and word of a narration is spoken — built by `tools/build_watch_audio.py` |
 | `src/store.js` | IndexedDB profiles, backup export/import |
 | `src/contributions.js` | Pure contribution model behind the Feedback button: normalization, the merge rules for receipts and acknowledgements, `APP_VERSION` comparison, and when a shipped fix is worth celebrating. See `feedback-plan.md` |
 | `src/feedback.js` | The transport half: minting a receipt, the allowlisted diagnostics bundle, Turnstile, submitting and retrying, and batch status refresh — the only file that knows `feedback-server/` exists |
@@ -723,6 +734,9 @@ parenthetical pronunciation and typing notes wherever these differ, including
 alternative keyboard spellings for simple and compound kana.
 
 ## Credits
+
+Episode narration is generated with [VOICEVOX](https://voicevox.hiroshiba.jp/);
+the voices used are credited by name under each episode and in `watch-plan.md`.
 
 Uses [WanaKana](https://wanakana.com/) (MIT) for romaji/kana conversion.
 Kanji readings, meanings and example words are distilled from

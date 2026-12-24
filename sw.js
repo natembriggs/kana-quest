@@ -3,8 +3,8 @@
 // Deliberately network-first: during development a cache-first worker serves
 // stale files after every edit, which is maddening. This fetches fresh when
 // online and falls back to the cache only when the network fails. The one
-// exception is a content-versioned inline painting: its URL changes whenever
-// its bytes change, so rereading can safely use the cached image first.
+// exception is a content-versioned painting or narration: its URL changes whenever
+// its bytes change, so rereading can safely use the cached copy first.
 //
 // Two things bite specifically on an iOS home-screen app, and both are
 // handled below:
@@ -38,7 +38,7 @@
 // fetch handler actually sees a request for one. Only the always-needed
 // manifest and kana stroke data are small enough to be worth precaching.
 
-const VERSION = '2026-12-09';
+const VERSION = '2026-12-24';
 const CACHE_PREFIX = 'kana-quest-';
 const CACHE = `${CACHE_PREFIX}${VERSION}`;
 
@@ -81,8 +81,8 @@ const SHELL = [
   'src/store.js',
   'src/merge.js',
   'src/contributions.js',
-  // These five are no longer on app.js's STATIC import graph (S4:
-  // review-2026-09-24.md) — each is fetched with a plain import() the
+  // These are not on app.js's STATIC import graph (S4:
+  // review-2026-09-24.md; watch.js: watch-plan.md) — each is fetched with a plain import() the
   // first time it's actually needed (Settings, the feedback sheet, a
   // paired profile's own sync attempt, opening a story). They stay here
   // regardless: SHELL is what makes those screens still work OFFLINE after
@@ -92,6 +92,7 @@ const SHELL = [
   'src/sync-protocol.js',
   'src/sync-transport.js',
   'src/reader.js',
+  'src/watch.js',
 
   'src/strokes.js',
   'src/data/stroke-kana.js',
@@ -138,10 +139,10 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const url = new URL(request.url);
     const artPrefix = `${new URL(self.registration.scope).pathname}assets/stories/`;
-    const versionedPainting = url.pathname.startsWith(artPrefix)
-      && /^[a-z0-9-]+\/[a-zA-Z0-9_-]+\.webp$/.test(url.pathname.slice(artPrefix.length))
+    const versionedAsset = url.pathname.startsWith(artPrefix)
+      && /^[a-z0-9-]+\/[a-zA-Z0-9_-]+\.(webp|mp3)$/.test(url.pathname.slice(artPrefix.length))
       && /^\?v=[a-f0-9]{16}$/.test(url.search);
-    if (versionedPainting) {
+    if (versionedAsset) {
       const cache = await caches.open(CACHE);
       const cached = await cache.match(request);
       if (cached) return cached;

@@ -185,11 +185,19 @@ function loadReader() {
   return readerLoading;
 }
 
+let watchLoading = null;
+function loadWatch() {
+  if (!watchLoading) {
+    watchLoading = import('./watch.js').catch(forgetFailedLoad(() => { watchLoading = null; }));
+  }
+  return watchLoading;
+}
+
 // Search matches a typed reading against romaji regardless of which script
 // it (or the query) is written in — see renderKanjiSearchResults() below.
 const { toRomaji } = window.wanakana;
 
-export const APP_VERSION = '2026-12-09'; // keep in step with VERSION in sw.js
+export const APP_VERSION = '2026-12-24'; // keep in step with VERSION in sw.js
 const CACHE_PREFIX = 'kana-quest-';
 
 const ALL_COURSES = [...COURSES, ...KANJI_ALL_COURSES, ...VOCAB_ALL_COURSES];
@@ -655,6 +663,8 @@ const state = {
   storyAuthor: null, // the shelf's "Written by" filter (source.by), null for anyone — session-only too
   readerShowAllTranslations: false,
   readerTextSize: 3,        // 1-5, index into READER_TEXT_SIZES; persisted per device
+  watching: null,           // the episode player while one is open (watch-plan.md)
+  watchEnglish: false,      // is the subtitle's translation showing
   readerScrollY: 0,         // where in the story we were when leaving for a detail screen
   readerActiveKey: null,    // "p:s:i" of the last-tapped token, highlighted as a place marker
 };
@@ -709,6 +719,8 @@ function show(screenId) {
   // with its outside-click listener still attached.
   closeStoryPopover();
   screens().forEach((el) => { el.hidden = el.id !== screenId; });
+  // Leaving for a kanji's own page keeps the episode where it was, silent.
+  if (screenId !== 'screen-reader') state.watching?.pause();
   currentScreenId = screenId;
   updateInstallBannerVisibility();
   window.scrollTo(0, 0);
@@ -10386,7 +10398,7 @@ async function ensureStoryLoaded(id) {
     loadingStories.set(id, import(`./data/story-${id}.js`).then((mod) => {
       loadedStories.set(id, mod.STORY);
       return mod.STORY;
-    }));
+    }).catch(forgetFailedLoad(() => { loadingStories.delete(id); })));
   }
   return loadingStories.get(id);
 }
@@ -10709,6 +10721,7 @@ function renderReadCard() {
 }
 
 function openStoriesLibrary() {
+  stopWatching();
   // Only seed the level strip the first time Stories is opened this session
   // (state.readerBrowseLevel starts null) — every later entry, including the
   // reader's own back button, keeps whatever level the learner last browsed
@@ -10771,6 +10784,8 @@ function renderStoriesLibrary() {
     continueEl.hidden = true;
     continueEl.onclick = null;
   }
+
+  renderWatchShelf();
 
   const list = $('story-list');
   list.innerHTML = '';
@@ -11085,6 +11100,7 @@ function buildStoryTile(id, entry, profile, { titleJa, titleEn, blurb } = {}) {
 
   const statusMark = buildStoryStatusMark(id, entry, profile);
   if (statusMark) cover.appendChild(statusMark);
+  if (entry.watch) cover.appendChild(buildWatchMark());
 
   const shownBlurb = blurb ?? entry.blurb;
   if (shownBlurb || entry.source?.by) {
@@ -11257,9 +11273,14 @@ function clearReaderFocus() {
   setReaderActiveToken(null);
 }
 
+/** Where the words on screen are: the story, or an open episode's subtitle. */
+function readerTextRoot() {
+  return state.watching ? $('watch-line') : $('reader-body');
+}
+
 function setReaderActiveToken(key) {
   state.readerActiveKey = key;
-  const body = $('reader-body');
+  const body = readerTextRoot();
   body.querySelectorAll('.reader-token-active').forEach((el) => el.classList.remove('reader-token-active'));
   if (!key) return;
   const [p, s, i] = key.split(':');
@@ -11399,11 +11420,14 @@ const NO_LINE_START = /^[。、，．,.・：；:;？！?!）｝】〕〉》」�
 /** 行末禁則 — must never END a line: every opening bracket. */
 const NO_LINE_END = /^[（｛［〔〈《「『〖〘\[｢«]/;
 
-function renderReaderParagraph(para, pIndex) {
+/** `firstSentence`: where in the story's own paragraph `para` starts, for a
+ * caller showing only part of one (an episode's subtitle). */
+function renderReaderParagraph(para, pIndex, firstSentence = 0) {
   const p = document.createElement('p');
   p.className = 'reader-para';
   p.dataset.p = pIndex;
-  para.forEach((sentence, sIndex) => {
+  para.forEach((sentence, offset) => {
+    const sIndex = firstSentence + offset;
     const rendered = getRenderedSentence(pIndex, sIndex);
     const sSpan = document.createElement('span');
     sSpan.className = 'reader-sentence';
@@ -11557,6 +11581,7 @@ function renderReaderBody() {
   // is measured from a DOM that has only just been appended.
   requestAnimationFrame(measureReaderSentences);
   observeReaderReflow();
+  state.watching?.refresh(); // a reading setting applies to the subtitles too
 }
 
 // --- Exposure (stories-plan.md §6) -----------------------------------
@@ -11715,6 +11740,8 @@ function restoreReaderScroll() {
  * sheet and the story can never disagree about what is set. */
 function applyReaderSettings() {
   $('reader-body').style.fontSize = READER_TEXT_SIZES[state.readerTextSize - 1];
+  // One short line has room to be a step larger than a page of text.
+  $('watch-line').style.fontSize = `calc(${READER_TEXT_SIZES[state.readerTextSize - 1]} + 4px)`;
   $('reader-text-size').value = String(state.readerTextSize);
   $('reader-furigana-mode').value = state.readerFuriganaMode;
   $('reader-show-romaji').checked = state.readerShowRomaji;
@@ -11767,7 +11794,11 @@ function observeReaderParagraphs() {
       // rootBounds is null in a few cross-document cases; the viewport's
       // own top is 0, which is the right fallback here.
       const top = entry.rootBounds ? entry.rootBounds.top : 0;
-      if (el.dataset.seen === '1' && entry.boundingClientRect.bottom <= top) {
+      // An undisplayed paragraph (a kanji's page opened over the reader) has
+      // an all-zero box, which would otherwise pass for one scrolled off the
+      // top and count every paragraph on screen as read.
+      const rect = entry.boundingClientRect;
+      if (el.dataset.seen === '1' && rect.height > 0 && rect.bottom <= top) {
         markParagraphExposed(el);
       }
     });
@@ -11807,7 +11838,7 @@ function readerScrollSync() {
   if (readerScrollFrame) return;
   readerScrollFrame = requestAnimationFrame(() => {
     readerScrollFrame = null;
-    if (currentScreenId !== 'screen-reader' || !state.readerStory) return;
+    if (currentScreenId !== 'screen-reader' || !state.readerStory || state.watching) return;
     const scrollable = document.documentElement.scrollHeight - window.innerHeight;
     updateReaderProgress(scrollable > 0 ? window.scrollY / scrollable : 1);
 
@@ -12299,6 +12330,7 @@ function handleReaderTokenTap(tokenEl) {
   const p = Number(tokenEl.dataset.p);
   const s = Number(tokenEl.dataset.s);
   const i = Number(tokenEl.dataset.i);
+  if (state.watching) { handleWatchTokenTap(tokenEl, p, s, i); return; }
   // Looking a word up is a deliberate act performed exactly where the reader
   // is, so it says where they are more reliably than scrolling does — and it
   // is the moment most likely to be followed by putting the phone down.
@@ -12338,6 +12370,7 @@ function handleReaderTokenTap(tokenEl) {
 }
 
 function toggleSentenceTranslation(p, s) {
+  if (state.watching) { setWatchEnglish(!state.watchEnglish); return; }
   const pEl = $('reader-body').querySelector(`.reader-para[data-p="${p}"]`);
   if (!pEl) return;
   const tDiv = pEl.querySelector(`.reader-translation[data-s="${s}"]`);
@@ -13007,10 +13040,11 @@ function scrollToResumePosition(story, id) {
   if (target) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
 }
 
-async function openStory(id) {
+async function openStory(id, { watch = false } = {}) {
   const manifestEntry = STORIES[id];
   if (!manifestEntry) return;
   closeStoryPopover();
+  stopWatching();
   const requestNav = navSeq;
   // reader.js is loaded alongside the story itself — screen-reader is
   // reachable only through here (and its own chapter-to-chapter/back links,
@@ -13050,6 +13084,8 @@ async function openStory(id) {
   prefetchNextChapter(id);
   $('reader-end').hidden = true;
   renderReaderEnding(id);
+  $('reader-watch').hidden = !manifestEntry.watch;
+  $('reader-watch-failed').hidden = true;
   closeReaderCard();
   renderReaderBody();
   renderReaderSource(story);
@@ -13058,7 +13094,185 @@ async function openStory(id) {
   // (display:none) screen is a no-op, since a non-rendered element has no
   // scroll position to scroll to.
   show('screen-reader');
-  scrollToResumePosition(story, id);
+  if (watch && manifestEntry.watch) await startWatching();
+  else scrollToResumePosition(story, id);
+}
+
+// --- Watching (watch-plan.md) --------------------------------------------
+//
+// An episode is a way of showing the story that is already open, not a
+// separate screen: it borrows the reader's word card, settings and way back.
+// `state.watching` is the player from src/watch.js while one is open.
+
+function buildWatchMark() {
+  const mark = document.createElement('span');
+  mark.className = 'story-cover-watch';
+  mark.textContent = '▶ Watch';
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
+
+function renderWatchShelf() {
+  const shelf = $('story-watch');
+  shelf.innerHTML = '';
+  const episodes = Object.entries(STORIES).filter(([, entry]) => entry.watch);
+  shelf.hidden = episodes.length === 0;
+  const title = document.createElement('h3');
+  title.textContent = 'Watch';
+  shelf.appendChild(title);
+  const row = document.createElement('div');
+  row.className = 'story-watch-row';
+  episodes.forEach(([id, entry]) => {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'story-watch-tile';
+    tile.setAttribute('aria-label', `Watch ${entry.title.en}, level ${entry.level}`);
+    const cover = buildCoverElement(id, entry);
+    cover.appendChild(buildWatchMark());
+    tile.appendChild(cover);
+    const ja = document.createElement('span');
+    ja.className = 'story-watch-ja';
+    ja.lang = 'ja';
+    ja.textContent = entry.title.ja;
+    const en = document.createElement('span');
+    en.className = 'hint';
+    en.textContent = `${entry.title.en} · ${entry.level}`;
+    tile.appendChild(ja);
+    tile.appendChild(en);
+    tile.addEventListener('click', () => openStory(id, { watch: true }));
+    row.appendChild(tile);
+  });
+  shelf.appendChild(row);
+}
+
+async function startWatching() {
+  const id = state.readerStoryId;
+  const requestNav = navSeq;
+  $('reader-watch-failed').hidden = true;
+  let parts;
+  try {
+    parts = await withLoading(Promise.all([
+      loadWatch(), import(`./data/watch-${id}.js`), import(`./episodes/${id}.js`),
+    ]));
+  } catch {
+    // Most likely offline. The text is already on screen, so say why the
+    // episode is not and leave the learner reading.
+    if (navSeq === requestNav && state.readerStoryId === id) $('reader-watch-failed').hidden = false;
+    return;
+  }
+  if (navSeq !== requestNav || state.readerStoryId !== id || state.watching) return;
+  const [{ createWatch }, { WATCH }, { mount }] = parts;
+  closeReaderCard();
+  setReaderActiveToken(null);
+  // Hiding the text must not read as scrolling past it: to this observer an
+  // undisplayed paragraph has left by the top of the screen.
+  if (readerObserver) readerObserver.disconnect();
+  $('screen-reader').classList.add('is-watching');
+  $('watch-panel').hidden = false;
+  setWatchEnglish(state.readerShowAllTranslations);
+  state.watching = createWatch({
+    watch: WATCH,
+    mount,
+    ui: {
+      stage: $('watch-stage'),
+      bigPlay: $('watch-big-play'),
+      seek: $('watch-seek'),
+      clock: $('watch-clock'),
+      status: $('watch-status'),
+      line: $('watch-line'),
+      play: $('watch-play'),
+      prev: $('watch-prev'),
+      next: $('watch-next'),
+      replay: $('watch-replay'),
+      speed: $('watch-speed'),
+      eachLine: $('watch-each-line'),
+      ended: $('watch-ended'),
+      credit: $('watch-credit'),
+    },
+    hooks: {
+      paintLine: paintWatchLine,
+      // Seen in full and heard in full, which is the honest kind of evidence
+      // §6.3 asks for. Still at most once per word per opening of the story.
+      lineHeard: ({ p, s }) => {
+        const rendered = getRenderedSentence(p, s);
+        state.readerStory.body[p][s].t.forEach((token, i) => recordReaderExposure(token, rendered[i], 'show'));
+      },
+      willPlay: clearReaderFocus,
+    },
+  });
+  window.scrollTo(0, 0);
+}
+
+function stopWatching() {
+  if (!state.watching) return;
+  closeReaderCard();
+  state.watching.destroy();
+  state.watching = null;
+  $('watch-panel').hidden = true;
+  $('screen-reader').classList.remove('is-watching');
+}
+
+/** "Read the story": the same words, now on the page. */
+function closeWatch() {
+  stopWatching();
+  state.readerActiveKey = null;
+  // Rebuilt, so words whose furigana was earned or hidden while watching
+  // look the same here, and the paragraph observer starts afresh.
+  state.readerView = buildReaderView();
+  renderReaderBody();
+  window.scrollTo(0, 0);
+}
+
+function paintWatchLine({ p, s }) {
+  const sentence = state.readerStory.body[p][s];
+  const lineEl = $('watch-line');
+  lineEl.innerHTML = '';
+  // The reader's own paragraph, reduced to one sentence: same tokens, same
+  // line-breaking rules, same tap targets.
+  const holder = renderReaderParagraph([sentence], p, s);
+  lineEl.appendChild(holder.querySelector('.reader-sentence'));
+  const rendered = getRenderedSentence(p, s);
+  lineEl.querySelectorAll('.reader-tap').forEach((el) => {
+    const i = Number(el.dataset.i);
+    const level = state.storyRevealLevels.get(tokenStateKey(p, s, i));
+    if (level) paintTokenElement(el, sentence.t[i], rendered[i], level);
+  });
+  $('watch-english').textContent = sentence.en;
+  setReaderActiveToken(state.readerActiveKey);
+}
+
+function setWatchEnglish(on) {
+  state.watchEnglish = on;
+  $('watch-english').hidden = !on;
+  $('watch-show-english').setAttribute('aria-pressed', String(on));
+  $('watch-show-english').classList.toggle('active', on);
+}
+
+/**
+ * A tap on a subtitle pauses and explains the word. It only ever ADDS help:
+ * the reader's "tap a word whose furigana is showing to hide it for good" is
+ * left out, because somebody who stops a video on a word is asking about it.
+ */
+function handleWatchTokenTap(tokenEl, p, s, i) {
+  state.watching.pause();
+  // Pausing may have repainted the line, replacing the tapped element.
+  const el = $('watch-line').querySelector(`.reader-token[data-i="${i}"]`) || tokenEl;
+  const key = tokenStateKey(p, s, i);
+  const token = state.readerStory.body[p][s].t[i];
+  const rendered = getRenderedSentence(p, s)[i];
+  const level = state.storyRevealLevels.get(key) || 0;
+  if (state.readerCardKey === key && level >= rendered.maxLevel) {
+    state.storyRevealLevels.delete(key);
+    paintTokenElement(el, token, rendered, 0);
+    clearReaderFocus();
+    return;
+  }
+  const next = Math.min(level + 1, rendered.maxLevel);
+  state.storyRevealLevels.set(key, next);
+  paintTokenElement(el, token, rendered, next);
+  setReaderActiveToken(key);
+  if (rendered.annotated && rendered.hidden && level === 0) recordReaderExposure(token, rendered, 'reveal');
+  openReaderCard(p, s, i, token);
 }
 
 // --- Back navigation (Android/desktop-browser Back, see show()) ----------
@@ -13258,7 +13472,7 @@ function wire() {
   // must not be read as tapping away: the definition card and settings sheet
   // (tapping inside a panel must not dismiss it), the top bar, the end card,
   // and the Finished button.
-  const READER_OWNS_ITS_TAPS = '.reader-card, .topbar, .reader-end, .reader-continue, #reader-finished, #reader-prev-chapter';
+  const READER_OWNS_ITS_TAPS = '.reader-card, .topbar, .reader-end, .reader-continue, #reader-finished, #reader-prev-chapter, #reader-watch, .watch-stage, .watch-seek-row, .watch-controls, #watch-close';
   // On `document`, not on #screen-reader: the screen section sits inside
   // #app's own side padding, so a thumb landing in the outer margin — a
   // natural place to tap for "never mind" — hits <main> and would never
@@ -13320,6 +13534,9 @@ function wire() {
     renderStoriesLibrary();
   });
   $('reader-finished').addEventListener('click', finishReading);
+  $('reader-watch').addEventListener('click', startWatching);
+  $('watch-close').addEventListener('click', closeWatch);
+  $('watch-show-english').addEventListener('click', () => setWatchEnglish(!state.watchEnglish));
   // Bound once, for the life of the app, and a no-op off the reader screen
   // (readerScrollSync checks) — cheaper and less error-prone than binding
   // and unbinding per story open. Guarded the same way the install-prompt

@@ -11,6 +11,13 @@
 // single day's version, e.g. '2026-08-23c', often bundles several).
 export const CHANGELOG = [
   {
+    date: '2026-12-24',
+    changes: [
+      'New: watch a story. Three level 1 stories are now short animated episodes with spoken Japanese — 宇宙人と猫 (The Alien and the Cat), 赤いカップ (The Red Cup) and からすと水がめ (The Crow and the Pitcher). The subtitles are the story’s own words, and each one lights up as it is spoken. Tap any word to pause and see its reading, its meaning and its kanji, just as you can when reading. You can slow the voices down, hear a line again, pause after every line, or show the English. Find them under Watch in Stories.',
+      'Fixed: opening a kanji or word page from a story counted everything on the screen as already read, so furigana could disappear too soon.',
+    ],
+  },
+  {
     date: '2026-12-09',
     changes: [
       'Faster: tapping "Review N due" no longer leaves you waiting. The kanji data a review needs now starts loading in the background as soon as the button appears — on the results screen after a session, and on the kanji menu — so by the time you tap it, it is usually already there. Definition and Yomi reviews also skip the stroke-order data they never show, which was about a third of what they used to download.',

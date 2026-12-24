@@ -1938,7 +1938,8 @@ corpus — the corpus is small enough that "over a sample" is not an excuse:
    anchoring, the progress line's axis, and scroll direction on a touch
    device. Worth revisiting once the horizontal reader is solid, and worth
    not attempting before.
-8. **Audio.** Every sentence read aloud is the single most requested feature
+8. **Audio.** *(Since 2026-12-24 this is out of date: VOICEVOX fits, and
+   three stories are narrated. See `watch-plan.md`.)* Every sentence read aloud is the single most requested feature
    any reading app has, and there is no free, offline, redistributable
    Japanese TTS of acceptable quality. The Web Speech API's Japanese voices
    exist on iOS and Android and vary from good to unusable. Not in scope; the

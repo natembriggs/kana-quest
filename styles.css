@@ -3325,3 +3325,90 @@ button.word-add-badge:active { background: var(--accent); color: var(--accent-in
   font-weight: 700;
   color: var(--accent);
 }
+
+/* ---------------------------------------------------------------------
+   Watch (watch-plan.md): a story as an animated episode, inside the reader.
+   Stage, then subtitle, then controls, all in one phone-height column. The
+   subtitle sits UNDER the picture rather than over it because its words are
+   buttons: they need a thumb's width and must never cover the action. */
+#screen-reader.is-watching .reader-text-only,
+#screen-reader.is-watching .reader-progress { display: none; }
+#reader-watch { margin: 0 0 14px; }
+.watch-panel { display: flex; flex-direction: column; gap: 10px; max-width: 640px; margin: 0 auto; }
+.watch-panel[hidden] { display: none; }
+.watch-stage {
+  position: relative;
+  aspect-ratio: 640 / 440;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #1a1614;
+  cursor: pointer;
+}
+.watch-stage svg { display: block; width: 100%; height: 100%; }
+.watch-big-play {
+  position: absolute; inset: 0; margin: auto;
+  width: 76px; height: 76px; padding: 0 0 0 6px;
+  border: 3px solid #fff; border-radius: 50%;
+  background: rgba(20, 16, 14, 0.62); color: #fff;
+  font-size: 30px; line-height: 1;
+  cursor: pointer;
+}
+.watch-big-play[hidden] { display: none; }
+.watch-big-play:disabled { opacity: 0.45; }
+.watch-seek-row { display: flex; align-items: center; gap: 10px; }
+.watch-seek-row input { flex: 1; min-width: 0; min-height: 32px; accent-color: var(--accent); }
+.watch-seek-row .hint { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.watch-status { text-align: center; margin: 0; }
+/* Two lines reserved, so the buttons do not jump as lines come and go. */
+.watch-line { min-height: 4.8em; padding: 0; text-align: center; text-wrap: balance; }
+.watch-line .reader-token { border-radius: 5px; transition: background-color 120ms; }
+.watch-line .is-spoken {
+  background: var(--ok-bg);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+#watch-english { margin: 0; padding: 0; border: 0; text-align: center; }
+.watch-controls { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.watch-controls .btn-icon { min-width: 52px; font-size: calc(18px * var(--app-font-scale, 1)); }
+.watch-controls .segment { padding: 8px 14px; }
+@media (prefers-reduced-motion: reduce) { .watch-line .reader-token { transition: none; } }
+
+/* A phone on its side is too short for the column, and is how people hold one
+   to watch something: picture on the left, words and controls on the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .watch-panel {
+    --watch-stage-width: min(50vw, 480px, calc((100vh - 84px) * 640 / 440));
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), 940px);
+    max-width: none;
+    min-height: calc(100vh - 84px);
+    padding-left: calc(var(--watch-stage-width) + 16px);
+    gap: 6px;
+  }
+  .watch-stage { position: absolute; left: 0; top: 0; width: var(--watch-stage-width); }
+  .watch-panel .btn-icon { min-width: 46px; min-height: 44px; padding: 6px; }
+  .watch-controls { gap: 6px; }
+}
+
+/* The shelf of episodes in the library, and the mark on their covers. */
+.story-watch h3 { margin: 4px 0 8px; font-size: calc(16px * var(--app-font-scale, 1)); }
+.story-watch-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.story-watch-tile {
+  flex: 0 0 132px;
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.story-watch-tile .story-cover { aspect-ratio: 4 / 3; margin-bottom: 4px; }
+.story-watch-tile .story-cover img { object-position: 50% 45%; }
+.story-watch-ja { font-weight: 700; font-size: calc(14px * var(--app-font-scale, 1)); }
+.story-watch-tile .hint { font-size: calc(12px * var(--app-font-scale, 1)); }
+.story-cover-watch {
+  position: absolute; left: 6px; bottom: 6px; z-index: 1;
+  padding: 3px 8px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62); color: #fff;
+  font-size: calc(11px * var(--app-font-scale, 1)); font-weight: 700;
+}
+/* On a poster the title owns the bottom edge, and the read mark the corner. */
+.story-tile .story-cover-watch { top: 9px; bottom: auto; left: 34px; }
